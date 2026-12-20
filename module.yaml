@@ -98,3 +98,5 @@ recall:
 # verifier read; `module_remove.py github` takes these out of it with the module.
 schedules:
   - name: nightshift-github-triage
+  - name: nightshift-review-verdicts
+  - name: nightshift-github-triage-report
