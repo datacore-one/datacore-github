@@ -10,8 +10,8 @@ or a TLS proxy explicitly with PULL_WEBHOOK_BIND / PULL_WEBHOOK_PORT.
 import sys as _dc_sys; from pathlib import Path as _dc_Path
 for _dc_p in _dc_Path(__file__).resolve().parents:
     if (_dc_p / '.datacore' / 'lib').is_dir():
-        _dc_lib = str(_dc_p / '.datacore' / 'lib')
-        if _dc_lib not in _dc_sys.path: _dc_sys.path.append(_dc_lib)
+        for _dc_lib in (str(_dc_p / '.datacore' / 'lib'), str(_dc_p / '.datacore' / 'modules' / 'dev' / 'lib')):
+            if _dc_lib not in _dc_sys.path: _dc_sys.path.append(_dc_lib)
         break
 import hashlib
 import hmac

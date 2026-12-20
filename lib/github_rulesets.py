@@ -53,7 +53,8 @@ RULESET_NAME = "datacore-dip-0046"
 #     - {repo: "<org>/<other>-space", protect: false}   # excluded on purpose
 #
 # Nothing configured means nothing is touched; the script says so.
-TARGETS_FILE = Path(__file__).resolve().parents[1] / "config" / "github_rulesets.local.yaml"
+_DC_ROOT = next((p for p in Path(__file__).resolve().parents if (p / ".datacore" / "lib").is_dir()), Path(__file__).resolve().parents[2])
+TARGETS_FILE = _DC_ROOT / ".datacore" / "config" / "github_rulesets.local.yaml"
 
 
 def load_targets() -> list[tuple[str, bool]]:

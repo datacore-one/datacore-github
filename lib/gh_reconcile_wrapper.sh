@@ -15,7 +15,8 @@
 set -u
 
 DATA_DIR="${DATA_DIR:-$HOME/Data}"
-SCRIPT="$DATA_DIR/.datacore/lib/gh_reconcile.py"
+SCRIPT="$DATA_DIR/.datacore/modules/github/lib/gh_reconcile.py"
+[ -f "$SCRIPT" ] || SCRIPT="$DATA_DIR/.datacore/lib/gh_reconcile.py"
 STATE_DIR="$DATA_DIR/.datacore/state"
 LOG_FILE="$STATE_DIR/gh-reconcile-last.log"
 ALERT_FILE="$STATE_DIR/sync-alerts.log"
