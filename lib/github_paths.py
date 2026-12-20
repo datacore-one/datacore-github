@@ -23,9 +23,11 @@ def _core_lib() -> Path:
 
 
 def data_dir(create: bool = True) -> Path:
-    lib = str(_core_lib())
-    if lib not in sys.path:
-        sys.path.insert(0, lib)
+    core = _core_lib()
+    for p in (MODULE_DIR.parent / "dev" / "lib", core.parent / "modules" / "dev" / "lib", core):
+        s = str(p)
+        if p.is_dir() and s not in sys.path:
+            sys.path.insert(0, s)
     from module_context import resolve
     root = os.environ.get("DATACORE_ROOT") or str(Path.home() / "Data")
     space = os.environ.get("DATACORE_SPACE") or "personal"

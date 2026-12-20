@@ -19,8 +19,11 @@ import sys
 from datetime import date
 from pathlib import Path
 
-# Add shared lib to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))
+# Add shared core + gtd module lib to path
+_DC = Path(__file__).resolve().parent.parent.parent.parent
+for _p in (_DC / "modules" / "gtd" / "lib", _DC / "lib"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 from triage_utils import create_triage_task
 
 
