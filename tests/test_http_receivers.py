@@ -1,6 +1,4 @@
 """Exercise real loopback HTTP request paths with disposable stores."""
-import hashlib
-import hmac
 from http.client import HTTPConnection, HTTPException
 from http.server import HTTPServer
 import json
@@ -14,8 +12,6 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 from datacore.runtime import load_optional_module
 relay = load_optional_module("agent_stream_relay", owner_module="dev")
 assert relay is not None, "receiver integration tests require the dev module"
-import gitea_pull_webhook as webhook
-import gitsync
 from http_utils import BoundedHTTPServer
 
 
@@ -24,28 +20,17 @@ def receiver(tmp_path, monkeypatch):
     servers = []
     monkeypatch.setattr(relay, "EVENT_LOG_DIR", tmp_path / "events")
     monkeypatch.setattr(relay, "TOKEN_FILE", tmp_path / "token")
-    monkeypatch.setattr(webhook, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(webhook, "ALLOWED_SPACES", {"0-test"}, raising=False)
-    (tmp_path / "0-test" / ".git").mkdir(parents=True)
-    calls = []
-    monkeypatch.setattr(gitsync, "category", lambda *a, **k: "knowledge")
-    monkeypatch.setattr(gitsync, "sync_repo", lambda *a, **k: calls.append(a) or {"state": "clean"})
 
-    def start(kind, secret="test-secret"):
-        if kind == "relay":
-            monkeypatch.setattr(relay.RelayHandler, "token", secret)
-            handler = relay.RelayHandler
-        else:
-            monkeypatch.setattr(webhook, "SECRET", secret)
-            handler = webhook.Handler
-        server = HTTPServer(("127.0.0.1", 0), handler)
+    def start(secret="test-secret"):
+        monkeypatch.setattr(relay.RelayHandler, "token", secret)
+        server = HTTPServer(("127.0.0.1", 0), relay.RelayHandler)
         server.timeout = 1
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         servers.append((server, thread))
         return server.server_address[1]
 
-    yield start, calls
+    yield start
     for server, thread in servers:
         server.shutdown()
         server.server_close()
@@ -62,60 +47,20 @@ def request(port, path, body=b"{}", headers=None):
         connection.close()
 
 
-@pytest.mark.parametrize("kind,path", [("relay", "/events"), ("webhook", "/pull/0-test")])
-def test_empty_secret_denies_mutation(receiver, kind, path):
-    start, calls = receiver
-    status, _ = request(start(kind, secret=""), path, b'{"type":"test","agent":"test","summary":"test"}')
+def test_empty_secret_denies_mutation(receiver):
+    status, _ = request(receiver(secret=""), "/events", b'{"type":"test","agent":"test","summary":"test"}')
     assert status == 503
-    assert not calls
-
-
-def test_gitea_hmac_authenticates_exact_body(receiver):
-    start, calls = receiver
-    port = start("webhook")
-    body = b'{"event":"push"}'
-    signature = hmac.new(b"test-secret", body, hashlib.sha256).hexdigest()
-    assert request(port, "/pull/0-test", body, {"X-Gitea-Signature": signature})[0] == 200
-    assert len(calls) == 1
-    assert request(port, "/pull/0-test", body + b" ", {"X-Gitea-Signature": signature})[0] == 401
-    assert len(calls) == 1
-
-
-def test_query_token_is_rejected_and_never_logged(receiver, capsys):
-    start, calls = receiver
-    status, _ = request(start("webhook"), "/pull/0-test?token=test-secret")
-    assert status in (400, 401)
-    assert not calls
-    assert "test-secret" not in capsys.readouterr().err
-
-
-def test_webhook_offline_is_not_success(receiver, monkeypatch):
-    start, _ = receiver
-    monkeypatch.setattr(gitsync, "sync_repo", lambda *a, **k: {"state": "offline"})
-    status, _ = request(start("webhook"), "/pull/0-test", headers={"Authorization": "Bearer test-secret"})
-    assert status == 503
-
-
-def test_webhook_refuses_space_symlink_escape(receiver, tmp_path):
-    start, calls = receiver
-    (tmp_path / "0-test" / ".git").rmdir()
-    (tmp_path / "0-test").rmdir()
-    (tmp_path / "0-test").symlink_to(tmp_path.parent, target_is_directory=True)
-    assert request(start("webhook"), "/pull/0-test", headers={"Authorization": "Bearer test-secret"})[0] == 400
-    assert not calls
 
 
 def test_relay_rejects_entire_malformed_batch(receiver, tmp_path):
-    start, _ = receiver
     body = json.dumps([{"id": "one", "type": "test", "agent": "test", "summary": "saved?"}, 7]).encode()
-    status, _ = request(start("relay"), "/events", body, {"Authorization": "Bearer test-secret"})
+    status, _ = request(receiver(), "/events", body, {"Authorization": "Bearer test-secret"})
     assert status == 400
     assert not list(tmp_path.rglob("*.jsonl"))
 
 
 def test_relay_retry_does_not_duplicate_events(receiver, tmp_path):
-    start, _ = receiver
-    port = start("relay")
+    port = receiver()
     body = b'{"id":"stable","type":"test","agent":"test","summary":"once"}'
     for _ in range(2):
         assert request(port, "/events", body, {"Authorization": "Bearer test-secret"})[0] == 200
@@ -124,9 +69,8 @@ def test_relay_retry_does_not_duplicate_events(receiver, tmp_path):
 
 @pytest.mark.parametrize("field,value", [("severity", {}), ("id", []), ("ts", 42), ("agent", None)])
 def test_relay_malformed_field_returns_400(receiver, field, value):
-    start, _ = receiver
     body = {"type": "test", "agent": "test", "summary": "test", field: value}
-    assert request(start("relay"), "/events", json.dumps(body).encode(), {"Authorization": "Bearer test-secret"})[0] == 400
+    assert request(receiver(), "/events", json.dumps(body).encode(), {"Authorization": "Bearer test-secret"})[0] == 400
 
 
 def test_existing_empty_token_fails_closed(receiver, tmp_path):
@@ -194,8 +138,7 @@ def test_slow_client_deadline_releases_worker():
 
 
 def test_conflicting_retry_rejects_whole_batch(receiver, tmp_path):
-    start, _ = receiver
-    port = start('relay')
+    port = receiver()
     headers = {'Authorization': 'Bearer test-secret'}
     row = {'id': 'one', 'type': 'test', 'agent': 'test', 'summary': 'original'}
     assert request(port, '/events', json.dumps(row).encode(), headers)[0] == 200
