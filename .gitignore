@@ -12,3 +12,6 @@ server/
 data/
 CLAUDE.md
 CLAUDE.local.md
+
+__pycache__/
+*.py[cod]
